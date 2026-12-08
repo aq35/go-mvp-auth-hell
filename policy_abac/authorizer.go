@@ -2,13 +2,14 @@
 package policy_abac
 
 import (
+	"slices"
 	"time"
 
 	"github.com/aq35/go-mvp-auth-hell/domain"
 )
 
 // Environment is a snapshot supplied by trusted application code per request.
-// The MVP has no time restrictions, so its policies do not use Now yet.
+// The current requirements have no time restrictions, so Now is not used yet.
 type Environment struct {
 	Now time.Time
 }
@@ -32,9 +33,7 @@ func NewAuthorizer(environment Environment, policies ...Policy) Authorizer {
 }
 
 func (auth Authorizer) Can(user domain.User, action domain.Action, doc domain.Document) bool {
-	switch action {
-	case domain.ActionView, domain.ActionEdit, domain.ActionDelete:
-	default:
+	if !slices.Contains(domain.Actions(), action) {
 		return false
 	}
 	for _, policy := range auth.policies {
@@ -45,10 +44,14 @@ func (auth Authorizer) Can(user domain.User, action domain.Action, doc domain.Do
 	return false
 }
 
-func AdminPolicy(user domain.User, _ domain.Action, _ domain.Document, _ Environment) bool {
-	return user.Role == "Admin"
-}
-
-func MemberViewPolicy(user domain.User, action domain.Action, _ domain.Document, _ Environment) bool {
-	return user.Role == "Member" && action == domain.ActionView
+// AllowedActions uses exactly the same decision path as business operations.
+// No business operation is executed. Empty permissions encode as [] rather than null.
+func (auth Authorizer) AllowedActions(user domain.User, doc domain.Document) []domain.Action {
+	actions := make([]domain.Action, 0)
+	for _, action := range domain.Actions() {
+		if auth.Can(user, action, doc) {
+			actions = append(actions, action)
+		}
+	}
+	return actions
 }

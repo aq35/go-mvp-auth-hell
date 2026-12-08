@@ -35,3 +35,14 @@ func (s Service) DeleteDocument(user domain.User, doc domain.Document) (string, 
 	}
 	return fmt.Sprintf("Delete: %s (%s)", doc.Title, doc.ID), nil
 }
+
+func (s Service) ExportPDF(user domain.User, doc domain.Document) (string, error) {
+	if !s.auth.Can(user, domain.ActionExportPDF, doc) {
+		return "", domain.ErrForbidden
+	}
+	return fmt.Sprintf("ExportPDF: %s (%s)", doc.Title, doc.ID), nil
+}
+
+func (s Service) AllowedActions(user domain.User, doc domain.Document) []domain.Action {
+	return s.auth.AllowedActions(user, doc)
+}

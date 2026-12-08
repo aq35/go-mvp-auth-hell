@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -16,41 +17,56 @@ type operation struct {
 
 func main() {
 	users := []domain.User{
-		{ID: "u1", Name: "Alice", Role: "Admin"},
-		{ID: "u2", Name: "Bob", Role: "Member"},
+		{ID: "u1", Name: "Admin Free", Role: "Admin", Department: "HR", Plan: "Free"},
+		{ID: "u1", Name: "Admin Pro", Role: "Admin", Department: "HR", Plan: "Pro"},
+		{ID: "u2", Name: "Member owner", Role: "Member", Department: "Engineering", Plan: "Free"},
+		{ID: "u3", Name: "Member other", Role: "Member", Department: "HR", Plan: "Pro"},
+		{ID: "u4", Name: "Manager same", Role: "Manager", Department: "Engineering", Plan: "Free"},
+		{ID: "u2", Name: "Manager other/owner", Role: "Manager", Department: "HR", Plan: "Pro"},
 	}
-	doc := domain.Document{ID: "doc1", Title: "社内ガイド", AuthorID: "u2"}
-	auth := policy_abac.NewAuthorizer(
-		policy_abac.Environment{Now: time.Now()},
-		policy_abac.AdminPolicy,
-		policy_abac.MemberViewPolicy,
-	)
+	documents := []domain.Document{
+		{ID: "doc1", Title: "社内ガイド", AuthorID: "u2", Department: "Engineering"},
+		{ID: "doc2", Title: "機密計画", AuthorID: "u2", Department: "Engineering", IsConfidential: true},
+	}
+	auth := policy_abac.NewDefaultAuthorizer(policy_abac.Environment{Now: time.Now()})
 	service := policy_abac.NewService(auth)
 
 	for _, implementation := range []struct {
-		name       string
-		operations []operation
+		name           string
+		allowedActions func(domain.User, domain.Document) []domain.Action
+		operations     []operation
 	}{
-		{"mvp_hardcode", []operation{
+		{"mvp_hardcode", mvp_hardcode.AllowedActions, []operation{
 			{domain.ActionView, mvp_hardcode.ViewDocument},
 			{domain.ActionEdit, mvp_hardcode.EditDocument},
 			{domain.ActionDelete, mvp_hardcode.DeleteDocument},
+			{domain.ActionExportPDF, mvp_hardcode.ExportPDF},
 		}},
-		{"policy_abac", []operation{
+		{"policy_abac", service.AllowedActions, []operation{
 			{domain.ActionView, service.ViewDocument},
 			{domain.ActionEdit, service.EditDocument},
 			{domain.ActionDelete, service.DeleteDocument},
+			{domain.ActionExportPDF, service.ExportPDF},
 		}},
 	} {
 		fmt.Printf("\n[%s]\n", implementation.name)
-		for _, user := range users {
-			for _, operation := range implementation.operations {
-				message, err := operation.run(user, doc)
+		for _, doc := range documents {
+			fmt.Printf("\n%s (department=%s, confidential=%t)\n", doc.Title, doc.Department, doc.IsConfidential)
+			for _, user := range users {
+				// []Action contains strings only and is always JSON-serializable.
+				actions, err := json.Marshal(implementation.allowedActions(user, doc))
 				if err != nil {
-					fmt.Printf("%-6s %-6s => DENY (%v)\n", user.Role, operation.action, err)
-					continue
+					panic(err)
 				}
-				fmt.Printf("%-6s %-6s => ALLOW (%s)\n", user.Role, operation.action, message)
+				fmt.Printf("%s (%s): %s\n", user.Name, user.Plan, actions)
+				for _, operation := range implementation.operations {
+					message, err := operation.run(user, doc)
+					if err != nil {
+						fmt.Printf("  %-9s => DENY (%v)\n", operation.action, err)
+						continue
+					}
+					fmt.Printf("  %-9s => ALLOW (%s)\n", operation.action, message)
+				}
 			}
 		}
 	}
